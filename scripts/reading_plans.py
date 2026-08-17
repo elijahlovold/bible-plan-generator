@@ -17,10 +17,13 @@ spans a flat 365 days.
 
 Split plans pace OT and NT independently (see `build_split_plan`), each
 toward its own adaptive daily target, so both normally show up every day -
-matching the original Split-Linear plan. The one exception: if OT's chunk
-for a day is already a full day's worth of combined reading by itself (an
-outlier chapter like Psalm 119), NT sits out that day instead of stacking
-on top of it.
+matching the original Split-Linear plan. Two adjustments on top of that:
+NT compensates for OT's daily rounding error (aims a bit lower after an
+OT-heavy day, a bit higher after a light one) since two independently
+-rounded tracks summed are otherwise noticeably lumpier than either alone;
+and if OT's chunk for a day is already a full day's worth of combined
+reading by itself (an outlier chapter like Psalm 119), NT sits out that
+day instead of stacking on top of it.
 
 Output format matches the existing Bible-Plan-Split-Linear.csv: one line
 per day, no header, no day number or date column, comma-separated
@@ -213,16 +216,25 @@ def build_split_plan(order, by_book, days=DAYS_PER_YEAR):
 
         ot_target = sum(ot_weights[oi:]) / days_left
         oi_start = oi
-        oi, ot_bucket, _ = _pull(ot_order, ot_weights, oi, ot_sparse, ot_target)
+        oi, ot_bucket, ot_actual = _pull(ot_order, ot_weights, oi, ot_sparse, ot_target)
         has_outlier_chapter = max(ot_weights[oi_start:oi]) >= combined_avg_target
 
         nt_bucket = []
         if ni < n_nt and not has_outlier_chapter:
-            nt_target = sum(nt_weights[ni:]) / days_left
-            ni, nt_bucket, _ = _pull(
-                nt_order, nt_weights, ni, nt_sparse, nt_target,
-                force_first=nt_gap >= MAX_NT_GAP,
-            )
+            # NT is the flexible track (it can always skip a day), so let it
+            # absorb OT's rounding error for the day instead of chasing its
+            # own independent target blindly: if OT ran over today, NT aims
+            # lower to bring the combined total back toward the fair share;
+            # if OT ran under, NT aims higher to help fill the gap. Without
+            # this, two independently-rounded tracks summed have noticeably
+            # more day-to-day variance than either alone.
+            nt_target = sum(nt_weights[ni:]) / days_left - (ot_actual - ot_target)
+            # Don't let the MAX_NT_GAP catch-up force stack NT onto a day
+            # that's already running heavy from OT's own overshoot - that
+            # would create exactly the compounding-variance days the
+            # compensation above is trying to avoid. Let it wait one more.
+            force_first = nt_gap >= MAX_NT_GAP and ot_actual < combined_avg_target
+            ni, nt_bucket, _ = _pull(nt_order, nt_weights, ni, nt_sparse, nt_target, force_first=force_first)
         nt_gap = 0 if nt_bucket else nt_gap + 1
 
         lines.append(format_day(ot_bucket + nt_bucket))
