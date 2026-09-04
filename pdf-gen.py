@@ -83,7 +83,7 @@ def make_pdf(path, readings, output, columns=3):
     style = ParagraphStyle(
         "reading",
         fontName="Helvetica",
-        fontSize=10,
+        fontSize=9,
         leading=14,
         spaceAfter=7,
     )
